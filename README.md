@@ -1,109 +1,135 @@
 # ADA-Gestor-Tareas
 
-Proyecto académico en Python 3 para desarrollar un gestor de tareas de escritorio. La FASE 0 establece la estructura del proyecto y su punto de entrada. La FASE 1 incorpora el modelo de datos y sus validaciones. La FASE 2 añade la cola de prioridad mediante un Max-Heap. La FASE 3 incorpora un árbol AVL para indexar las tareas por ID.
+Aplicación de escritorio para registrar, buscar, actualizar y completar tareas. Integra un **Max-Heap** para atender la tarea de mayor prioridad y un **árbol AVL** para consultar tareas por identificador.
 
-La FASE 4 integra ambas estructuras en un servicio para gestionar las tareas activas.
+## Objetivos
 
-## Ejecución
+- Implementar manualmente una cola de prioridad y un índice balanceado por ID.
+- Mantener sincronizadas ambas estructuras al registrar, editar y completar tareas.
+- Separar el modelo, las estructuras, el servicio y la interfaz, y verificar su comportamiento con pruebas automatizadas.
 
-Desde la raíz del proyecto, ejecuta:
+## Requisitos y ejecución en Windows
+
+- Git para clonar el repositorio y Python 3 con Tcl/Tk para ejecutar la aplicación. Verificado con Python 3.12.6 y Tcl/Tk 8.6.13 en Windows.
+- Una sesión gráfica para abrir la ventana. La interfaz usa `tkinter` y sus widgets `ttk`. Las pruebas usan `unittest`. Todas son herramientas de la biblioteca estándar.
+
+Abre PowerShell y ejecuta:
+
+```powershell
+git clone https://github.com/danimedia6/ADA-Gestor-Tareas.git
+Set-Location ADA-Gestor-Tareas
+python --version
+python -m tkinter
+```
+
+Cierra la ventana de prueba de Tkinter y abre la aplicación desde la misma carpeta:
 
 ```powershell
 python main.py
 ```
 
-El proyecto utiliza Python 3 y su biblioteca estándar.
+## Uso de la aplicación
 
-## Modelo de datos
+- **Registrar tarea.** Introduce el ID, la descripción, la prioridad y el vencimiento. Deja la categoría vacía para usar `General`.
+- **Buscar y editar.** Usa **Buscar por ID** o selecciona una fila. El formulario carga sus datos y fija el ID. Pulsa **Guardar cambios** para actualizar la tarea o **Nueva tarea** para volver al modo de registro.
+- **Completar.** Usa **Completar seleccionada** para retirar la fila elegida de las tareas activas o **Completar prioritaria** para retirar la primera de la cola.
 
-`Task` es una `dataclass` de `app.models.task`. Valida sus campos al crear una instancia.
+La tabla muestra las tareas activas en orden ascendente por ID. El resumen muestra el total y la próxima tarea prioritaria. Al fallar el registro o la actualización, el formulario muestra un diálogo de error y deja el mensaje en la barra inferior. Las entradas inválidas conservan las tareas y el contador.
 
-| Campo | Validación |
+### Ejemplo con tres tareas
+
+Con la ventana vacía, registra estas tareas en el orden de la tabla:
+
+| ID | Descripción | Prioridad | Vencimiento | Categoría |
+| --- | --- | --- | --- | --- |
+| 103 | Preparar diapositivas | Alta | 2026-12-20 | Estudio |
+| 102 | Revisar el informe | Alta | 2026-12-18 | Estudio |
+| 101 | Entregar el informe | Alta | 2026-12-18 | Estudio |
+
+El contador muestra **3** y el resumen señala la tarea **101**. Pulsa **Completar prioritaria** tres veces. La aplicación completa las tareas **101 → 102 → 103**, primero por vencimiento y luego por ID en las dos que comparten fecha. El contador termina en **0**.
+
+## Arquitectura
+
+| Componente | Responsabilidad |
 | --- | --- |
-| `id` | Entero mayor que cero. |
+| [`main.py`](main.py) | Crea `TaskManager`, abre la ventana de Tkinter e inicia el bucle de eventos. |
+| [`app/models/task.py`](app/models/task.py) | Define `Task` y valida sus campos. |
+| [`app/structures/max_heap.py`](app/structures/max_heap.py) | Cola binaria de prioridad implementada sobre una lista de Python. |
+| [`app/structures/avl_tree.py`](app/structures/avl_tree.py) | Árbol de búsqueda balanceado con `Task.id` como clave. |
+| [`app/services/task_manager.py`](app/services/task_manager.py) | Coordina el AVL y el heap y mantiene las mismas referencias a tareas en ambos. |
+| [`app/ui/main_window.py`](app/ui/main_window.py) | Formulario, tabla `ttk.Treeview`, resumen y mensajes. Invoca las operaciones públicas del gestor. |
+| [`tests/`](tests/) | Pruebas del modelo, las estructuras, el gestor y la presentación. |
+
+### Modelo `Task`
+
+| Campo | Regla |
+| --- | --- |
+| `id` | Entero positivo. El gestor exige que sea único entre las tareas activas. |
 | `description` | Cadena con al menos un carácter distinto de un espacio en blanco. |
-| `priority` | Cadena con uno de estos valores exactos: `Alta`, `Media` o `Baja`. |
-| `due_date` | Objeto `datetime.date` o cadena con una fecha del calendario en formato `AAAA-MM-DD`. Se almacena como `datetime.date`. |
-| `category` | Cadena. El valor predeterminado es `General`. |
+| `priority` | `Alta`, `Media` o `Baja`. |
+| `due_date` | Una fecha válida. Acepta `datetime.date` o una cadena en formato `AAAA-MM-DD`, normalizada a `datetime.date`. |
+| `category` | Cadena. Valor predeterminado `General`. |
 
-Un tipo incorrecto genera `TypeError`. Un valor o formato inválido genera `ValueError`.
+`Task` lanza `TypeError` para tipos incorrectos y `ValueError` para valores o formatos inválidos. `TaskManager` rechaza duplicados con `ValueError`.
 
-## Cola de prioridad
+### Max-Heap
 
-`MaxHeap`, en `app.structures.max_heap`, es un montículo binario implementado sobre una lista de Python. Ordena las tareas por prioridad (`Alta`, `Media`, `Baja`), luego por fecha de vencimiento más próxima y, si persiste el empate, por ID menor.
+La precedencia es `Alta > Media > Baja`. Si hay empate, vence primero la fecha más próxima y, si coincide la fecha, el ID menor. `push()` ajusta la posición hacia arriba. `pop()` extrae la raíz, la reemplaza con el último elemento y reajusta hacia abajo. `remove(task_id)` busca el ID linealmente y reajusta en la dirección necesaria. `peek()` y `pop()` lanzan `IndexError` cuando el heap está vacío.
 
-| Operación | Comportamiento | Complejidad temporal |
-| --- | --- | --- |
-| `push(task)` | Agrega la tarea al final y la intercambia con su padre mientras tenga precedencia. | `O(log n)` amortizado. |
-| `peek()` | Devuelve la raíz sin extraerla. | `O(1)`. |
-| `pop()` | Extrae la raíz, la sustituye por la última tarea y la baja intercambiándola con el hijo que tenga mayor precedencia. | `O(log n)` amortizado. |
-| `remove(task_id)` | Localiza la primera coincidencia por ID, la extrae y reorganiza el montículo hacia arriba o hacia abajo. Devuelve `None` si el ID está ausente. | `O(n)` por la búsqueda lineal. |
-| `is_empty()` y `len(heap)` | Consultan si el montículo está vacío y cuántas tareas contiene. | `O(1)`. |
+### Árbol AVL
 
-Las reorganizaciones recorren como máximo la altura del montículo. La lista ocupa `O(n)` de espacio para `n` tareas y cada operación usa `O(1)` de espacio auxiliar. `peek()` y `pop()` lanzan `IndexError` si el montículo está vacío.
+Cada nodo almacena la tarea, sus hijos y su altura. El árbol actualiza las alturas y corrige los desequilibrios al insertar y eliminar. Cuando se elimina un nodo con dos hijos, usa su sucesor inorden. `inorder()` devuelve las tareas por ID ascendente.
 
-Conserva la prioridad, la fecha y el ID de cada tarea mientras esté en el montículo. Modificar esos campos directamente puede invalidar el orden.
-
-## Índice de tareas por ID
-
-`AVLTree`, en `app.structures.avl_tree`, es un árbol binario de búsqueda independiente del Max-Heap. Cada nodo guarda una referencia a la tarea, dos enlaces a sus hijos y su altura. El ID de la tarea es la clave y debe conservarse mientras esté indexada.
-
-| Operación | Comportamiento | Complejidad temporal |
-| --- | --- | --- |
-| `insert(task)` | Inserta la tarea. Un ID duplicado genera `ValueError`. | `O(log n)`. |
-| `search(task_id)` | Devuelve la tarea asociada al ID o `None` si está ausente. | `O(log n)`. |
-| `delete(task_id)` | Devuelve la tarea eliminada o `None` si el ID está ausente. | `O(log n)`. |
-| `inorder()` | Devuelve una lista de tareas en orden ascendente de ID. | `O(n)`. |
-| `len(tree)` | Devuelve el número de tareas indexadas. | `O(1)`. |
-
-Al eliminar un nodo con dos hijos, el árbol sustituye su referencia a la tarea por la del sucesor inorden, que es el nodo con menor ID del subárbol derecho. Después retira el nodo del sucesor y reequilibra los subárboles afectados.
-
-Tras insertar o eliminar, el AVL recalcula alturas y corrige los factores de balance fuera del intervalo de −1 a 1. El factor es la altura del subárbol izquierdo menos la del derecho. Cada rotación reorganiza enlaces y actualiza las alturas locales en `O(1)`.
-
-| Caso | Rotación |
+| Caso | Rotación sobre el subárbol desequilibrado |
 | --- | --- |
-| LL | Rotación a la derecha sobre el nodo desequilibrado. |
-| RR | Rotación a la izquierda sobre el nodo desequilibrado. |
-| LR | Rotación a la izquierda sobre el hijo izquierdo y luego a la derecha sobre el nodo. |
-| RL | Rotación a la derecha sobre el hijo derecho y luego a la izquierda sobre el nodo. |
+| LL | Derecha sobre el nodo. |
+| RR | Izquierda sobre el nodo. |
+| LR | Izquierda sobre el hijo izquierdo y luego derecha sobre el nodo. |
+| RL | Derecha sobre el hijo derecho y luego izquierda sobre el nodo. |
 
-El balance mantiene la altura en `O(log n)`. La inserción y la eliminación recorren un número de niveles proporcional a esa altura y usan `O(log n)` de espacio de pila. Los nodos ocupan `O(n)` de espacio.
+### Integración con `TaskManager`
 
-## Gestor de tareas
+`add_task()` registra en ambas estructuras. `find_task()` y `list_tasks()` consultan el AVL, mientras que `peek_priority()` consulta el heap. `complete_task()` y `complete_next()` retiran la tarea de ambas estructuras. `update_task()` valida una nueva instancia de `Task` con el mismo ID antes de sustituirla. Para mantener el orden de las estructuras, realiza los cambios a través del gestor.
 
-`TaskManager`, en `app.services.task_manager`, guarda las mismas referencias a las tareas activas en dos estructuras. Consulta y lista por ID mediante el AVL, y prioriza mediante el Max-Heap. Utiliza el servicio para actualizar tareas, ya que editar directamente sus objetos `Task` puede invalidar el orden o el índice.
+Las operaciones de consulta, actualización y completado devuelven `None` si la tarea solicitada está ausente o, en las operaciones por prioridad, si la cola está vacía. Ante un fallo aislado de escritura, el gestor usa el índice y la tarea original para recuperar las estructuras afectadas y propaga el error.
 
-| Operación | Comportamiento | Complejidad temporal en el flujo normal |
+## Complejidades
+
+`n` es la cantidad de tareas activas. Los costes de escritura del gestor corresponden al flujo normal.
+
+| Componente | Operaciones | Tiempo |
 | --- | --- | --- |
-| `add_task(task)` | Registra la tarea en ambas estructuras. Lanza `ValueError` si el ID ya existe. | `O(log n)` amortizado. |
-| `find_task(task_id)` | Busca por ID en el AVL. Devuelve `None` si el ID está ausente. | `O(log n)`. |
-| `peek_priority()` | Consulta la tarea prioritaria. Devuelve `None` si la cola está vacía. | `O(1)`. |
-| `complete_next()` | Retira la raíz del heap y la elimina del AVL. Devuelve la tarea o `None` si la cola está vacía. | `O(log n)` amortizado. |
-| `complete_task(task_id)` | Localiza por ID y retira la tarea de ambas estructuras. Devuelve la tarea o `None` si el ID está ausente. | `O(n)` por la búsqueda lineal en el heap. |
-| `update_task(task_id, **changes)` | Crea una tarea validada con el mismo ID y la sustituye en ambas estructuras. Devuelve la nueva tarea o `None` si el ID está ausente. | `O(n)` por la búsqueda lineal en el heap. |
-| `list_tasks()` | Devuelve una lista de las tareas activas por ID ascendente. | `O(n)`. |
-| `len(manager)` | Devuelve la cantidad de tareas activas. | `O(1)`. |
+| Max-Heap | `push()`, `pop()` | `O(log n)` amortizado |
+| Max-Heap | `peek()`, `is_empty()`, `len(heap)` | `O(1)` |
+| Max-Heap | `remove(task_id)` | `O(n)` por búsqueda lineal |
+| AVL | `insert()`, `search()`, `delete()` | `O(log n)` |
+| AVL | Rotación individual, `len(tree)` | `O(1)` |
+| AVL | `inorder()` | `O(n)` |
+| Gestor | `add_task()`, `complete_next()` | `O(log n)` amortizado |
+| Gestor | `find_task()` | `O(log n)` |
+| Gestor | `complete_task()`, `update_task()` | `O(n)` por búsqueda lineal en el heap |
+| Gestor | `peek_priority()`, `len(manager)` | `O(1)` |
+| Gestor | `list_tasks()` | `O(n)` |
+| Interfaz | Reconstrucción de la tabla tras un cambio | `O(n)` filas |
 
-`update_task` acepta como argumentos nombrados `description`, `priority`, `due_date` y `category`. Los campos omitidos conservan su valor. Los cambios se validan antes de escribir. Un ID duplicado o ausente y los errores de validación se resuelven antes de modificar las estructuras.
-
-Si falla una escritura, el gestor usa el índice y la tarea original para reconstruir el heap y, cuando la clave afectada cambió en el índice, también reconstruye el AVL. Después propaga el error. Esta recuperación ante un fallo aislado cuesta hasta `O(n log n)` de tiempo y `O(n)` de espacio temporal.
+Las estructuras ocupan `O(n)` de espacio. El heap usa `O(1)` de espacio auxiliar para reajustar sus elementos y el AVL usa `O(log n)` de pila en inserción y eliminación. La recuperación de un fallo de escritura puede costar hasta `O(n log n)` de tiempo y `O(n)` de espacio temporal.
 
 ## Pruebas
 
-Desde la raíz del proyecto, ejecuta toda la suite con `unittest`:
+Desde la raíz del repositorio, ejecuta:
 
 ```powershell
 python -m unittest discover -v
 ```
 
-## Arquitectura prevista
-
-| Ruta | Responsabilidad |
+| Archivo | Casos cubiertos |
 | --- | --- |
-| `main.py` | Punto de entrada. Muestra el mensaje inicial y, más adelante, iniciará la aplicación de escritorio. |
-| `app/` | Paquete principal de la aplicación. |
-| `app/models/` | Modelos del dominio, incluida la clase `Task`. |
-| `app/structures/` | Max-Heap para ordenar las tareas por prioridad y árbol AVL para localizarlas por identificador. |
-| `app/services/` | Gestor que coordina las operaciones y mantiene sincronizados el Max-Heap y el AVL. |
-| `app/ui/` | Futura interfaz de escritorio con Tkinter. Delegará las operaciones en los servicios. |
-| `tests/` | Pruebas del modelo, de ambas estructuras y del gestor integrado. |
+| [`test_task.py`](tests/test_task.py) | Datos válidos, tipos incorrectos, IDs no positivos, descripciones vacías, prioridades y fechas inválidas. |
+| [`test_max_heap.py`](tests/test_max_heap.py) | Orden de prioridad, desempates, extracción en vacío, eliminación por ID y propiedad del heap. |
+| [`test_avl_tree.py`](tests/test_avl_tree.py) | Duplicados, búsquedas, eliminaciones, recorrido ordenado, alturas, balance y rotaciones LL, RR, LR y RL tras inserción y eliminación. |
+| [`test_task_manager.py`](tests/test_task_manager.py) | Registro, consulta, completado, actualización, consistencia de ambas estructuras y recuperación ante fallos simulados. |
+| [`test_main_window.py`](tests/test_main_window.py) | Acciones del formulario, selección, resumen, diálogos de validación y conservación de datos. Usa Tcl y un sustituto de la tabla para ejecutarse sin pantalla. |
+
+## Almacenamiento
+
+Las tareas viven en memoria durante la sesión. Al cerrar y volver a abrir la aplicación, la lista empieza vacía.

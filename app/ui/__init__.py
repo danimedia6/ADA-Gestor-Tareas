@@ -1,1 +1,1 @@
-"""Paquete reservado para la interfaz de escritorio."""
+"""Interfaz de escritorio de ADA-Gestor-Tareas."""

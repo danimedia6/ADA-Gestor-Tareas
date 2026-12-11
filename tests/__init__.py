@@ -1,1 +1,1 @@
-"""Paquete reservado para las pruebas del proyecto."""
+"""Pruebas unitarias del proyecto."""
