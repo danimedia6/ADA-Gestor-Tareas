@@ -70,6 +70,36 @@ class MaxHeapTest(unittest.TestCase):
             with self.assertRaises(IndexError):
                 self.heap.pop()
 
+    def test_remove_rebalances_in_both_directions(self):
+        cases = (((1, 5, 2, 6, 7, 3, 4), 6), ((1, 2, 3, 4, 5, 6, 7), 2))
+        for order, removed_id in cases:
+            with self.subTest(removed_id=removed_id):
+                self.heap = MaxHeap()
+                tasks = {task_id: make_task(task_id, "Media") for task_id in order}
+                for task in tasks.values():
+                    self.heap.push(task)
+
+                self.assertIs(self.heap.remove(removed_id), tasks.pop(removed_id))
+                self.assertEqual(self.heap._tasks[1].id, 4)
+                self.assert_heap_property()
+                for task_id in sorted(tasks):
+                    self.assertIs(self.heap.pop(), tasks[task_id])
+                    self.assert_heap_property()
+
+    def test_remove_missing_id_or_last_position(self):
+        self.assertIsNone(self.heap.remove(10))
+        top = make_task(1, "Alta")
+        last = make_task(2, "Baja")
+        self.heap.push(top)
+        self.heap.push(last)
+
+        self.assertIsNone(self.heap.remove(10))
+        self.assertEqual(len(self.heap), 2)
+        self.assertIs(self.heap.remove(last.id), last)
+        self.assertIs(self.heap.peek(), top)
+        self.assertIs(self.heap.remove(top.id), top)
+        self.assertTrue(self.heap.is_empty())
+
     def test_heap_property_after_each_mixed_operation(self):
         for task in (
             make_task(8, "Baja"),

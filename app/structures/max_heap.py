@@ -1,7 +1,7 @@
 """Cola de prioridad de tareas mediante un Max-Heap binario."""
 
 from datetime import date
-from typing import List, Tuple, cast
+from typing import List, Optional, Tuple, cast
 
 from app.models.task import Task
 
@@ -27,10 +27,12 @@ class MaxHeap:
 
     def push(self, task: Task) -> None:
         """Inserta la tarea y la desplaza hacia arriba mientras supere a su padre."""
-        tasks = self._tasks
-        tasks.append(task)
-        index = len(tasks) - 1
         task_key = _priority_key(task)
+        self._tasks.append(task)
+        self._sift_up(len(self._tasks) - 1, task_key)
+
+    def _sift_up(self, index: int, task_key: Tuple[int, int, int]) -> None:
+        tasks = self._tasks
         while index > 0:
             parent = (index - 1) // 2
             if task_key <= _priority_key(tasks[parent]):
@@ -46,16 +48,34 @@ class MaxHeap:
 
     def pop(self) -> Task:
         """Extrae la raíz o lanza IndexError si el montículo está vacío."""
-        top = self.peek()
-        tasks = self._tasks
-        last = tasks.pop()
-        if not tasks:
-            return top
+        self.peek()
+        return self._remove_at(0)
 
-        tasks[0] = last
-        index = 0
-        size = len(tasks)
+    def remove(self, task_id: int) -> Optional[Task]:
+        """Extrae la primera coincidencia del ID, o devuelve None si está ausente."""
+        for index, task in enumerate(self._tasks):
+            if task.id == task_id:
+                return self._remove_at(index)
+        return None
+
+    def _remove_at(self, index: int) -> Task:
+        tasks = self._tasks
+        removed = tasks[index]
+        last = tasks.pop()
+        if index == len(tasks):
+            return removed
+
         last_key = _priority_key(last)
+        tasks[index] = last
+        if index > 0 and last_key > _priority_key(tasks[(index - 1) // 2]):
+            self._sift_up(index, last_key)
+        else:
+            self._sift_down(index, last_key)
+        return removed
+
+    def _sift_down(self, index: int, last_key: Tuple[int, int, int]) -> None:
+        tasks = self._tasks
+        size = len(tasks)
         while index < size // 2:
             left = 2 * index + 1
             right = left + 1
@@ -66,8 +86,6 @@ class MaxHeap:
                 break
             tasks[index], tasks[child] = tasks[child], tasks[index]
             index = child
-
-        return top
 
     def is_empty(self) -> bool:
         """Indica si el montículo está vacío."""
