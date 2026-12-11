@@ -1,6 +1,6 @@
 # ADA-Gestor-Tareas
 
-Proyecto académico en Python 3 para desarrollar un gestor de tareas de escritorio. La FASE 0 establece la estructura del proyecto y su punto de entrada. La FASE 1 incorpora el modelo de datos y sus validaciones. La FASE 2 añade la cola de prioridad mediante un Max-Heap.
+Proyecto académico en Python 3 para desarrollar un gestor de tareas de escritorio. La FASE 0 establece la estructura del proyecto y su punto de entrada. La FASE 1 incorpora el modelo de datos y sus validaciones. La FASE 2 añade la cola de prioridad mediante un Max-Heap. La FASE 3 incorpora un árbol AVL para indexar las tareas por ID.
 
 ## Ejecución
 
@@ -41,6 +41,31 @@ Las reorganizaciones recorren como máximo la altura del montículo. La lista oc
 
 Conserva la prioridad, la fecha y el ID de cada tarea mientras esté en el montículo. Modificar esos campos directamente puede invalidar el orden.
 
+## Índice de tareas por ID
+
+`AVLTree`, en `app.structures.avl_tree`, es un árbol binario de búsqueda independiente del Max-Heap. Cada nodo guarda una referencia a la tarea, dos enlaces a sus hijos y su altura. El ID de la tarea es la clave y debe conservarse mientras esté indexada.
+
+| Operación | Comportamiento | Complejidad temporal |
+| --- | --- | --- |
+| `insert(task)` | Inserta la tarea. Un ID duplicado genera `ValueError`. | `O(log n)`. |
+| `search(task_id)` | Devuelve la tarea asociada al ID o `None` si está ausente. | `O(log n)`. |
+| `delete(task_id)` | Devuelve la tarea eliminada o `None` si el ID está ausente. | `O(log n)`. |
+| `inorder()` | Devuelve una lista de tareas en orden ascendente de ID. | `O(n)`. |
+| `len(tree)` | Devuelve el número de tareas indexadas. | `O(1)`. |
+
+Al eliminar un nodo con dos hijos, el árbol sustituye su referencia a la tarea por la del sucesor inorden, que es el nodo con menor ID del subárbol derecho. Después retira el nodo del sucesor y reequilibra los subárboles afectados.
+
+Tras insertar o eliminar, el AVL recalcula alturas y corrige los factores de balance fuera del intervalo de −1 a 1. El factor es la altura del subárbol izquierdo menos la del derecho. Cada rotación reorganiza enlaces y actualiza las alturas locales en `O(1)`.
+
+| Caso | Rotación |
+| --- | --- |
+| LL | Rotación a la derecha sobre el nodo desequilibrado. |
+| RR | Rotación a la izquierda sobre el nodo desequilibrado. |
+| LR | Rotación a la izquierda sobre el hijo izquierdo y luego a la derecha sobre el nodo. |
+| RL | Rotación a la derecha sobre el hijo derecho y luego a la izquierda sobre el nodo. |
+
+El balance mantiene la altura en `O(log n)`. La inserción y la eliminación recorren un número de niveles proporcional a esa altura y usan `O(log n)` de espacio de pila. Los nodos ocupan `O(n)` de espacio.
+
 ## Pruebas
 
 Desde la raíz del proyecto, ejecuta toda la suite con `unittest`:
@@ -56,7 +81,7 @@ python -m unittest discover -v
 | `main.py` | Punto de entrada. Muestra el mensaje inicial y, más adelante, iniciará la aplicación de escritorio. |
 | `app/` | Paquete principal de la aplicación. |
 | `app/models/` | Modelos del dominio, incluida la clase `Task`. |
-| `app/structures/` | Max-Heap para ordenar las tareas por prioridad. El futuro árbol AVL permitirá localizarlas por identificador. |
+| `app/structures/` | Max-Heap para ordenar las tareas por prioridad y árbol AVL para localizarlas por identificador. |
 | `app/services/` | Lógica de negocio. Coordinará las operaciones sobre las tareas y mantendrá sincronizados el heap y el índice AVL. |
 | `app/ui/` | Futura interfaz de escritorio con Tkinter. Delegará las operaciones en los servicios. |
-| `tests/` | Pruebas unitarias del modelo `Task` y del `MaxHeap`. |
+| `tests/` | Pruebas unitarias de `Task`, `MaxHeap` y `AVLTree`. |
