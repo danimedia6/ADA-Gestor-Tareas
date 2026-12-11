@@ -76,6 +76,10 @@ class MainWindowTest(unittest.TestCase):
         self.assertIn(text, self.window._status_text.get())
         self.window._status_label.configure.assert_called_with(style="Error.TLabel")
 
+    def assert_form_error(self, title, text):
+        self.assert_error(text)
+        self.show_error.assert_called_once_with(title, self.window._status_text.get(), parent=self.root)
+
     def test_register_refreshes_table_and_summary_and_resets_form(self):
         self.fill_form(id=" 12 ", description=" Revisar informe ", priority="Alta",
                        due_date="2026-12-15", category=" ")
@@ -151,24 +155,80 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(self.window._fields["description"].get(), "Cambios sin guardar")
         self.assertEqual(self.manager.find_task(2).description, "Tarea 2")
 
-    def test_invalid_entries_leave_data_intact(self):
-        self.fill_form(id="-1", description="Informe", due_date="2026-12-15")
-        self.window._save_task()
-        self.assert_error("ID entero positivo")
-        self.fill_form(id="1", due_date="2026-02-29")
-        self.window._save_task()
-        self.assert_error("fecha válida")
-        self.assertEqual(len(self.manager), 0)
-        self.show_error.assert_not_called()
+    def test_invalid_registration_shows_dialog_and_preserves_data(self):
+        self.add(102)
+        original = self.manager.find_task(102)
+        valid = dict(id="103", description="Informe", due_date="2026-12-15", priority="Media")
+        cases = (
+            ("id", "-1", "ID entero positivo"),
+            ("id", "0", "ID entero positivo"),
+            ("id", "texto", "ID entero positivo"),
+            ("id", "", "ID entero positivo"),
+            ("description", " ", "descripción no puede estar vacía"),
+            ("priority", "", "prioridad debe ser Alta, Media o Baja"),
+            ("due_date", "2026-02-30", "fecha válida"),
+            ("due_date", "20261215", "AAAA-MM-DD"),
+            ("due_date", "", "fecha válida"),
+        )
+        with patch.object(self.manager, "add_task", wraps=self.manager.add_task) as add:
+            for field, value, expected in cases:
+                with self.subTest(field=field, value=value):
+                    self.show_error.reset_mock()
+                    self.fill_form(**{**valid, field: value})
+                    self.window._save_task()
+                    self.assert_form_error("No se pudo registrar la tarea", expected)
+                    self.assertEqual(self.window._fields[field].get(), value)
+                    self.assertEqual(self.window._count_text.get(), "1")
+                    self.assertEqual(self.window._table.get_children(), ("102",))
+                    self.assertEqual(len(self.manager), 1)
+                    self.assertIs(self.manager.find_task(102), original)
+                    self.assertEqual(original, Task(102, "Tarea 102", "Media", "2026-12-18"))
+            add.assert_not_called()
 
+    def test_invalid_update_shows_dialog_and_preserves_data(self):
         self.add(1)
+        original = self.manager.find_task(1)
+        row = self.window._table.rows["1"]
         self.window._table.selection_set("1")
         self.window._selection_changed(None)
-        self.fill_form(description=" ")
-        self.window._save_task()
-        self.assert_error("descripción no puede estar vacía")
-        self.assertEqual(self.manager.find_task(1).description, "Tarea 1")
-        self.show_error.assert_not_called()
+        for field, value, expected in (
+            ("description", "", "descripción no puede estar vacía"),
+            ("priority", "", "prioridad debe ser Alta, Media o Baja"),
+            ("due_date", "2026-02-30", "fecha válida"),
+            ("due_date", "30/02/2026", "AAAA-MM-DD"),
+            ("due_date", "", "fecha válida"),
+        ):
+            with self.subTest(field=field, value=value):
+                self.show_error.reset_mock()
+                self.fill_form(description="Informe", priority="Alta", due_date="2026-12-15")
+                self.fill_form(**{field: value})
+                self.window._save_task()
+                self.assert_form_error("No se pudo actualizar la tarea", expected)
+                self.assertEqual(self.window._fields[field].get(), value)
+                self.assertEqual(self.window._table.selection(), ("1",))
+                self.assertEqual(self.window._table.rows["1"], row)
+                self.assertEqual(self.window._count_text.get(), "1")
+                self.assertEqual(len(self.manager), 1)
+                self.assertIs(self.manager.find_task(1), original)
+                self.assertEqual(original, Task(1, "Tarea 1", "Media", "2026-12-18"))
+
+    def test_manager_type_and_runtime_errors_use_form_dialog(self):
+        self.add(1)
+        original = self.manager.find_task(1)
+        self.fill_form(id="2", description="Informe", due_date="2026-12-15")
+        with patch.object(self.manager, "add_task", side_effect=TypeError("Dato incorrecto.")):
+            self.window._save_task()
+        self.assert_form_error("No se pudo registrar la tarea", "Dato incorrecto.")
+
+        self.show_error.reset_mock()
+        self.window._table.selection_set("1")
+        self.window._selection_changed(None)
+        with patch.object(self.manager, "update_task", side_effect=RuntimeError("No se pudo guardar.")):
+            self.window._save_task()
+        self.assert_form_error("No se pudo actualizar la tarea", "No se pudo guardar.")
+        self.assertEqual(len(self.manager), 1)
+        self.assertIs(self.manager.find_task(1), original)
+        self.assertEqual(self.window._table.get_children(), ("1",))
 
     def test_duplicate_registration_shows_dialog_and_preserves_original(self):
         self.add(102, "Media")
@@ -187,8 +247,7 @@ class MainWindowTest(unittest.TestCase):
         add.assert_called_once_with(Task(102, "Otra tarea", "Alta", "2026-12-15", "Trabajo"))
         update.assert_not_called()
         message = "Ya existe una tarea con el ID 102."
-        self.show_error.assert_called_once_with("No se pudo registrar la tarea", message, parent=self.root)
-        self.assert_error(message)
+        self.assert_form_error("No se pudo registrar la tarea", message)
         self.assertEqual(len(self.manager), 1)
         self.assertIs(self.manager.find_task(102), original)
         self.assertEqual(original, Task(102, "Tarea 102", "Media", "2026-12-18"))
@@ -213,6 +272,6 @@ class MainWindowTest(unittest.TestCase):
         self.window._selection_changed(None)
         self.manager.complete_task(1)
         self.window._save_task()
-        self.assert_error("ya no está disponible")
+        self.assert_form_error("No se pudo actualizar la tarea", "ya no está disponible")
         self.assertEqual(self.window._table.get_children(), ())
         self.assertEqual(self.window._save_text.get(), "Registrar tarea")

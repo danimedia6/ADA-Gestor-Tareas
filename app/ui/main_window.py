@@ -230,6 +230,10 @@ class MainWindow:
         self._status_text.set(text)
         self._status_label.configure(style="Error.TLabel" if error else "Status.TLabel")
 
+    def _show_form_error(self, title: str, message: str) -> None:
+        self._message(message, error=True)
+        messagebox.showerror(title, message, parent=self._root)
+
     def _new_task(self) -> None:
         self._editing_id = None
         selection = self._table.selection()
@@ -249,29 +253,32 @@ class MainWindow:
         return fields
 
     def _save_task(self) -> None:
+        editing_id = self._editing_id
+        title = (
+            "No se pudo registrar la tarea" if editing_id is None else "No se pudo actualizar la tarea"
+        )
         try:
-            if self._editing_id is None:
+            if editing_id is None:
                 task = Task(id=_parse_id(self._fields["id"].get()), **self._field_values())
-                try:
-                    self._manager.add_task(task)
-                except ValueError as error:
-                    message = str(error)
-                    self._message(message, error=True)
-                    messagebox.showerror("No se pudo registrar la tarea", message, parent=self._root)
-                    return
-                self._refresh()
-                self._new_task()
-                self._message(f"Tarea #{task.id} registrada.")
+                self._manager.add_task(task)
             else:
-                task = self._manager.update_task(self._editing_id, **self._field_values())
-                if task is None:
-                    self._report_missing(self._editing_id)
-                    return
-                self._refresh()
-                self._load_task(task)
-                self._message(f"Tarea #{task.id} actualizada.")
+                task = self._manager.update_task(editing_id, **self._field_values())
         except (TypeError, ValueError, RuntimeError) as error:
-            self._message(str(error), error=True)
+            self._show_form_error(title, str(error))
+            return
+
+        if task is None:
+            assert editing_id is not None
+            self._report_missing(editing_id, dialog_title=title)
+            return
+
+        self._refresh()
+        if editing_id is None:
+            self._new_task()
+            self._message(f"Tarea #{task.id} registrada.")
+        else:
+            self._load_task(task)
+            self._message(f"Tarea #{task.id} actualizada.")
 
     def _find_task(self) -> None:
         try:
@@ -321,10 +328,14 @@ class MainWindow:
         self._form_title.set(f"Editar tarea #{task.id}")
         self._save_text.set("Guardar cambios")
 
-    def _report_missing(self, task_id: int) -> None:
+    def _report_missing(self, task_id: int, *, dialog_title: Optional[str] = None) -> None:
         self._new_task()
         self._refresh()
-        self._message(f"La tarea #{task_id} ya no está disponible.", error=True)
+        message = f"La tarea #{task_id} ya no está disponible."
+        if dialog_title is None:
+            self._message(message, error=True)
+        else:
+            self._show_form_error(dialog_title, message)
 
     def _complete_selected(self) -> None:
         task_id = self._selected_id()
